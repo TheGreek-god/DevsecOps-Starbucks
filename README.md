@@ -93,7 +93,7 @@ pipeline {
         }
         stage ("Git checkout") {
             steps {
-                git branch: 'main', url: 'https://github.com/yeshwanthlm/starbucks.git'
+                git branch: 'main', url: 'https://github.com/TheGreek-god/DevsecOps-Starbucks.git'
             }
         }
         stage("Sonarqube Analysis "){
