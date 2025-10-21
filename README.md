@@ -79,11 +79,11 @@ curl -sSfL https://raw.githubusercontent.com/docker/scout-cli/main/install.sh | 
 pipeline {
     agent any
     tools {
-        jdk 'jdk17'
-        nodejs 'node16'
+        jdk 'jdk-17'
+        nodejs 'node-16'
     }
     environment {
-        SCANNER_HOME=tool 'sonar-scanner'
+        SCANNER_HOME = tool 'sonar-scanner'
     }
     stages {
         stage ("clean workspace") {
@@ -96,16 +96,15 @@ pipeline {
                 git branch: 'main', url: 'https://github.com/TheGreek-god/DevsecOps-Starbucks.git'
             }
         }
-        stage("Sonarqube Analysis "){
-            steps{
+        stage("Sonarqube Analysis ") {
+            steps {
                 withSonarQubeEnv('sonar-server') {
-                    sh ''' $SCANNER_HOME/bin/sonar-scanner -Dsonar.projectName=starbucks \
-                    -Dsonar.projectKey=starbucks '''
+                    bat """ %SCANNER_HOME%\\bin\\sonar-scanner -Dsonar.projectName=starbucks -Dsonar.projectKey=starbucks """
                 }
             }
         }
-        stage("quality gate"){
-           steps {
+        stage("quality gate") {
+            steps {
                 script {
                     waitForQualityGate abortPipeline: false, credentialsId: 'Sonar-token' 
                 }
@@ -113,7 +112,7 @@ pipeline {
         }
         stage("Install NPM Dependencies") {
             steps {
-                sh "npm install"
+                bat "npm install"
             }
         }
         stage('OWASP FS SCAN') {
@@ -124,65 +123,146 @@ pipeline {
         }
         stage ("Trivy File Scan") {
             steps {
-                sh "trivy fs . > trivy.txt"
+                bat "trivy fs . > trivy.txt"
             }
         }
         stage ("Build Docker Image") {
             steps {
-                sh "docker build -t starbucks ."
+                bat "docker build -t starbucks ."
             }
         }
         stage ("Tag & Push to DockerHub") {
             steps {
                 script {
-                    withDockerRegistry(credentialsId: 'docker') {
-                        sh "docker tag starbucks amonkincloud/starbucks:latest "
-                        sh "docker push amonkincloud/starbucks:latest "
-                    }
+                    // Use docker directly without tool configuration
+                    bat "docker login -u greekgod659 -p YOUR_DOCKERHUB_PASSWORD"
+                    bat "docker tag starbucks greekgod659/starbucks:latest"
+                    bat "docker push greekgod659/starbucks:latest"
                 }
             }
         }
         stage('Docker Scout Image') {
             steps {
-                script{
-                   withDockerRegistry(credentialsId: 'docker', toolName: 'docker'){
-                       sh 'docker-scout quickview amonkincloud/starbucks:latest'
-                       sh 'docker-scout cves amonkincloud/starbucks:latest'
-                       sh 'docker-scout recommendations amonkincloud/starbucks:latest'
-                   }
+                script {
+                    bat 'docker scout quickview greekgod659/starbucks:latest'
+                    bat 'docker scout cves greekgod659/starbucks:latest'
+                    bat 'docker scout recommendations greekgod659/starbucks:latest'
                 }
             }
         }
-        stage ("Deploy to Conatiner") {
+        stage ("Deploy to Container") {
             steps {
-                sh 'docker run -d --name starbucks -p 3000:3000 amonkincloud/starbucks:latest'
+                bat 'docker run -d --name starbucks -p 3000:3000 greekgod659/starbucks:latest'
             }
         }
     }
-    post {
-    always {
-        emailext attachLog: true,
-            subject: "'${currentBuild.result}'",
-            body: """
-                <html>
-                <body>
-                    <div style="background-color: #FFA07A; padding: 10px; margin-bottom: 10px;">
-                        <p style="color: white; font-weight: bold;">Project: ${env.JOB_NAME}</p>
-                    </div>
-                    <div style="background-color: #90EE90; padding: 10px; margin-bottom: 10px;">
-                        <p style="color: white; font-weight: bold;">Build Number: ${env.BUILD_NUMBER}</p>
-                    </div>
-                    <div style="background-color: #87CEEB; padding: 10px; margin-bottom: 10px;">
-                        <p style="color: white; font-weight: bold;">URL: ${env.BUILD_URL}</p>
-                    </div>
-                </body>
-                </html>
-            """,
-            to: 'provide_your_Email_id_here',
-            mimeType: 'text/html',
-            attachmentsPattern: 'trivy.txt'
-        }
-    }
 }
-
 ```
+
+
+
+
+
+
+
+
+6. Step-by-Step Setup Commands
+Step 1: Set Up Kubernetes Cluster
+bash
+# Install minikube (if not already installed)
+choco install minikube
+
+# Start cluster with port mappings that don't conflict
+minikube start --driver=hyperv
+
+# Verify cluster
+kubectl get nodes
+Step 2: Install Argo CD
+bash
+# Create argocd namespace
+kubectl create namespace argocd
+
+# Install Argo CD
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+# Wait for installation to complete
+kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=argocd-server -n argocd --timeout=300s
+
+# Get Argo CD admin password
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+
+# Access Argo CD UI (use port 8081 to avoid conflict with Jenkins)
+kubectl port-forward svc/argocd-server -n argocd 8081:443
+Access: https://localhost:8081
+Username: admin
+Password: [from command above]
+
+Step 3: Set Up Monitoring Stack
+bash
+# Create monitoring namespace and deploy
+kubectl apply -f monitoring/namespace.yaml
+kubectl apply -f monitoring/prometheus-deployment.yaml
+kubectl apply -f monitoring/prometheus-service.yaml
+kubectl apply -f monitoring/grafana-deployment.yaml
+kubectl apply -f monitoring/grafana-service.yaml
+
+# Access monitoring tools
+kubectl port-forward svc/prometheus -n monitoring 9091:9090
+kubectl port-forward svc/grafana -n monitoring 3001:3000
+Prometheus: http://localhost:9091
+Grafana: http://localhost:3001 (admin/admin)
+
+Step 4: Deploy Starbucks App via Argo CD
+bash
+# Apply the Argo CD application
+kubectl apply -f k8s/argocd-app.yaml
+
+# Check application status
+kubectl get applications -n argocd
+
+# Access your application
+minikube service starbucks -n starbucks --url
+7. Complete Workflow
+Developer pushes code to GitHub
+
+Jenkins automatically:
+
+Runs security scans and tests
+
+Builds Docker image
+
+Pushes greekgod659/starbucks:latest to DockerHub
+
+Deploys locally to Docker (port 3000)
+
+Argo CD automatically:
+
+Detects the new image in DockerHub
+
+Deploys to Kubernetes cluster
+
+Updates the running application
+
+8. Access URLs
+Service	URL	Port	Notes
+Jenkins	http://your-vm-ip:8080	8080	Already running
+SonarQube	http://your-vm-ip:9000	9000	Already running
+Starbucks (Local)	http://localhost:3000	3000	Jenkins pipeline
+Starbucks (K8s)	http://minikube-ip	80	Via Argo CD
+Argo CD	https://localhost:8081	8081	New
+Prometheus	http://localhost:9091	9091	New
+Grafana	http://localhost:3001	3001	New
+9. Verification Commands
+bash
+# Check all pods
+kubectl get pods -A
+
+# Check services
+kubectl get svc -A
+
+# Check Argo CD applications
+kubectl get applications -n argocd
+
+# Check logs
+kubectl logs -f deployment/starbucks -n starbucks
+This setup gives you a complete GitOps pipeline without changing your existing Jenkinsfile or disrupting your current services!
