@@ -1,6 +1,6 @@
 # **Starbucks Application - Complete DevOps Pipeline**
 
- ## A comprehensive DevOps pipeline for deploying a Starbucks web applicationwith full security scanning, containerization, and automated deployment on Windows Environment. 
+  A comprehensive DevOps pipeline for deploying a Starbucks web applicationwith full security scanning, containerization, and automated deployment on Windows Environment. 
 
  
 # **Install Jenkins on Windows:**
